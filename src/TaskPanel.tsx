@@ -35,10 +35,12 @@ export function TaskPanel({
   data,
   disabled,
   now,
+  active = true,
 }: {
   data: ReturnType<typeof useTasks>;
   disabled: boolean;
   now: Date;
+  active?: boolean;
 }) {
   const { tasks, loading, busy, error, notice, mutate, refresh } = data;
   const locked = busy || disabled;
@@ -56,6 +58,7 @@ export function TaskPanel({
   const [quickTitle, setQuickTitle] = useState("");
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    if (!active) return;
     function shortcut(event: KeyboardEvent) {
       const target = event.target as HTMLElement;
       if (
@@ -75,7 +78,7 @@ export function TaskPanel({
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [editor]);
+  }, [editor, active]);
   const pending = tasks.filter((task) => !task.done);
   const done = tasks.length - pending.length;
   const dueToday = pending.filter((task) => task.dueDate === today).length;

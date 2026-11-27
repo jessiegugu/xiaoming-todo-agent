@@ -17,6 +17,7 @@ export default function App() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [now, setNow] = useState(new Date());
+  const [page, setPage] = useState<"chat" | "tasks">("chat");
   const [chatOpen, setChatOpen] = useState(false);
   const data = useTasks(messages.length);
   useEffect(() => {
@@ -59,8 +60,28 @@ export default function App() {
         <img src="/logo.png" alt="" />
         <div className="brand">
           <strong>小明</strong>
-          <span>日程工作台</span>
+          <span>待办智能体</span>
         </div>
+        <nav className="page-tabs" aria-label="主页面切换">
+          <button
+            aria-pressed={page === "chat"}
+            onClick={() => {
+              setPage("chat");
+              setChatOpen(false);
+            }}
+          >
+            小明对话
+          </button>
+          <button
+            aria-pressed={page === "tasks"}
+            onClick={() => {
+              setPage("tasks");
+              setChatOpen(false);
+            }}
+          >
+            任务工作台
+          </button>
+        </nav>
         <div className="header-right">
           <span className="header-date">
             {new Intl.DateTimeFormat("zh-CN", {
@@ -80,19 +101,21 @@ export default function App() {
             }).format(now)}
           </time>
           <small>上海时间</small>
-          <button className="secondary-button chat-toggle" onClick={() => setChatOpen(!chatOpen)}>
-            {chatOpen ? "返回清单" : "与小明对话"}
-          </button>
+          {page === "tasks" && (
+            <button className="secondary-button chat-toggle" onClick={() => setChatOpen(!chatOpen)}>
+              {chatOpen ? "返回清单" : "与小明对话"}
+            </button>
+          )}
         </div>
       </header>
-      <div className={`workspace ${chatOpen ? "chat-open" : ""}`}>
-        <TaskPanel data={data} disabled={pending} now={now} />
+      <div className={`workspace ${chatOpen ? "chat-open" : ""}`} data-page={page}>
+        <TaskPanel data={data} disabled={pending} now={now} active={page === "tasks"} />
         <aside className="chat-panel" aria-label="小明智能助手">
           <div className="chat-heading">
             <div className="assistant-avatar">明</div>
             <div>
               <h2>小明助手</h2>
-              <span>说一句话，安排好你的待办</span>
+              <span>可以一次说多件事，我会逐项处理</span>
             </div>
             <span className="online-dot" />
           </div>
@@ -114,7 +137,7 @@ export default function App() {
                 <textarea
                   aria-label="消息"
                   ref={input}
-                  placeholder="输入消息…"
+                  placeholder="例如：添加做饭和洗菜，然后把洗菜标记为已完成"
                   rows={2}
                   value={draft}
                   readOnly={pending || data.busy}
@@ -134,7 +157,7 @@ export default function App() {
                   ↑
                 </button>
               </form>
-              <small>Enter 发送 · Shift + Enter 换行</small>
+              <small>Enter 发送 · Shift + Enter 换行 · 支持多任务和多条指令</small>
             </div>
           </main>
           <p className="chat-footnote">任务自动保存 · 提醒仅记录日程，无推送通知</p>

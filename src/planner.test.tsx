@@ -53,6 +53,7 @@ async function eventually(check: () => boolean) {
 async function fixture(
   t: TestContext,
   seed: (tasks: ReturnType<typeof createJsonTaskStore>) => void = () => {},
+  mode: "chat" | "tasks" = "tasks",
 ) {
   const directory = await mkdtemp(join(tmpdir(), "planner-ui-"));
   const tasks = createJsonTaskStore(join(directory, "tasks.json"));
@@ -99,6 +100,13 @@ async function fixture(
       Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value);
       element.dispatchEvent(new browserWindow.Event("input", { bubbles: true }));
     });
+  }
+  if (mode === "tasks") {
+    const tab = [...container.querySelectorAll(".page-tabs button")].find(
+      (item) => item.textContent === "任务工作台",
+    );
+    assert.ok(tab);
+    await click(tab);
   }
   return { container, tasks, button, click, fill };
 }
@@ -240,4 +248,48 @@ test("筛选保留父任务上下文、排序算法保留隐藏项、月历有�
   assert.equal(days.length, 42);
   assert.equal(days[0], "2026-10-26");
   assert.equal(days[41], "2026-12-06");
+});
+
+test("默认全屏对话，批量新增后可切换到任务工作台并保留对话草稿", async (t) => {
+  const { container, tasks, button, click, fill } = await fixture(t, () => {}, "chat");
+  const workspace = container.querySelector<HTMLElement>(".workspace")!;
+  assert.equal(workspace.dataset.page, "chat");
+  const input = container.querySelector('textarea[aria-label="消息"]') as HTMLTextAreaElement;
+  await fill(input, "添加两个任务，分别是做饭和洗菜");
+  await click(button("发送消息"));
+  await eventually(() => tasks.list().length === 2);
+  await eventually(
+    () => container.querySelector(".thread")?.textContent?.includes("已处理 2 项操作") === true,
+  );
+  await fill(input, "接下来我还想安排明天的事情");
+  const tabs = [...container.querySelectorAll(".page-tabs button")];
+  await click(tabs[1]);
+  assert.equal(workspace.dataset.page, "tasks");
+  assert.equal(tabs[1].getAttribute("aria-pressed"), "true");
+  assert.deepEqual(
+    [...container.querySelectorAll(".task-title")].map((item) => item.textContent),
+    ["做饭", "洗菜"],
+  );
+  await click(tabs[0]);
+  assert.equal(workspace.dataset.page, "chat");
+  assert.equal(input.value, "接下来我还想安排明天的事情");
+  assert.ok(
+    container.querySelector(".thread")?.textContent?.includes("添加两个任务，分别是做饭和洗菜"),
+  );
+});
+test("全屏对话时不会触发隐藏工作台的新建快捷键", async (t) => {
+  const { container, click } = await fixture(t, () => {}, "chat");
+  await act(async () => {
+    document.body.dispatchEvent(
+      new browserWindow.KeyboardEvent("keydown", { key: "n", bubbles: true }),
+    );
+  });
+  assert.equal(container.querySelector("dialog[open]"), null);
+  await click(container.querySelectorAll(".page-tabs button")[1]);
+  await act(async () => {
+    document.body.dispatchEvent(
+      new browserWindow.KeyboardEvent("keydown", { key: "n", bubbles: true }),
+    );
+  });
+  assert.ok(container.querySelector("dialog[open]"));
 });

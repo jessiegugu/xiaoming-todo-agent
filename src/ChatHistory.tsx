@@ -2,10 +2,10 @@ import { useEffect, useRef } from "react";
 import type { ChatMessage } from "../shared/chat.ts";
 
 const examplePrompts = [
-  "帮我记一下今天下午3点开会",
+  "添加两个任务，分别是做饭和洗菜",
   "今天有哪些任务到期？",
-  "按优先级排序",
-  "给开会添加子任务准备材料",
+  "添加开会，然后把它设为高优先级",
+  "按截止日期排序，然后看看清单",
 ];
 
 interface ChatHistoryProps {
@@ -26,7 +26,7 @@ export function ChatHistory({ messages, pending, onSelectPrompt }: ChatHistoryPr
         <section className="welcome">
           <img src="/logo.png" alt="" />
           <h2>嗨，我是小明</h2>
-          <p>把计划告诉我，剩下的交给清单。</p>
+          <p>一件事，或一整天的计划，都可以慢慢告诉我。</p>
           <div className="examples">
             {examplePrompts.map((prompt) => (
               <button key={prompt} onClick={() => onSelectPrompt(prompt)}>

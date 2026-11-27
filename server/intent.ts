@@ -49,7 +49,9 @@ export const intentSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("clarify"), message: z.string().min(1).max(400) }).strict(),
 ]);
 export type Intent = z.infer<typeof intentSchema>;
-export type IntentParser = (text: string, today: string) => Promise<Intent>;
+export const planSchema = z.object({ actions: z.array(intentSchema).min(1).max(20) }).strict();
+export type ActionPlan = z.infer<typeof planSchema>;
+export type IntentParser = (text: string, today: string) => Promise<Intent | ActionPlan>;
 function clean(text: string): string {
   return text.replace(/^[\s，,：:「」“”"']+|[\s，,。！？!?「」“”"'吧呀啊]+$/g, "").trim();
 }
@@ -102,8 +104,6 @@ function extractDetails(text: string, today: string): TaskDetails {
   return result;
 }
 function createIntent(raw: string, today: string, parent?: string): Intent {
-  if (/[；;\n]|，再|然后|以及/.test(raw))
-    return { action: "clarify", message: "请一次创建一条任务，例如“帮我记一下买牛奶”。" };
   const details = extractDetails(raw, today);
   const title = clean(
     raw
@@ -207,8 +207,8 @@ export function parseLocal(text: string, today: string): Intent | undefined {
   if (remove) return { action: "delete", target: clean(remove[1]) };
   const complete =
     value.match(
-      /^(?:把|将)?(.+?)(?:这条任务|这个任务|这条|这件事)?(?:标记为已完成|标为已完成|设为已完成|已经完成了|已经完成|已完成|完成了|做好了|做完了|买好了|洗好了|取好了|写好了|好了)$/,
-    ) ?? value.match(/^(?:完成|标记完成)\s*(.+)$/);
+      /^(?:把|将)?(.+?)(?:这条任务|这个任务|这条|这件事)?(?:标记为已完成|标为已完成|设为已完成|标记为完成|标为完成|设为完成|已经完成了|已经完成|已完成|完成了|做好了|做完了|买好了|洗好了|取好了|写好了|好了)$/,
+    ) ?? value.match(/^(?:请)?(?:帮我)?(?:完成|标记完成)\s*(.+)$/);
   if (complete) return { action: "update", target: clean(complete[1]), done: true };
   if (/清单|列表|哪些|看看.*待办|查看.*(任务|待办)|^(我的)?待办$/.test(value))
     return {
@@ -226,4 +226,185 @@ export function parseLocal(text: string, today: string): Intent | undefined {
                 : "all",
     };
   return undefined;
+}
+
+// 先保护引号中的原样标题，再切分指令；不会把标题中的“和”“然后”或逗号当成操作。
+function protectQuotes(text: string) {
+  const quoted: string[] = [];
+  const masked = text.replace(
+    /“([^”]*)”|「([^」]*)」|"([^"\n]*)"|'([^'\n]*)'/g,
+    (_match, ...groups: unknown[]) => {
+      const title = groups.slice(0, 4).find((group) => typeof group === "string") as string;
+      const token = `__TITLE_${quoted.length}__`;
+      quoted.push(title);
+      return token;
+    },
+  );
+  function restore<T>(value: T): T {
+    if (typeof value === "string")
+      return value.replace(
+        /__TITLE_(\d+)__/g,
+        (token, index) => quoted[Number(index)] ?? token,
+      ) as T;
+    if (Array.isArray(value)) return value.map(restore) as T;
+    if (value && typeof value === "object")
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [key, restore(item)]),
+      ) as T;
+    return value;
+  }
+  return { masked, restore };
+}
+const createPrefix =
+  /^(?:请)?(?:帮我|给我)?(?:再)?(?:记一下|记一条|记下|记得|添加|新增|增加|创建|提醒我)/;
+function cleanClause(text: string) {
+  return clean(text.replace(/^(?:(?:然后|接着|之后|最后|同时|顺便|并且|再|先)[，,\s]*)+/, ""));
+}
+function splitClauses(value: string): string[] {
+  // 逗号也用于时间和属性，不直接全量切开；只在明确的新操作开始处切开。
+  const pieces = value.split(
+    /[；;。\n]+|(?:[，,]?\s*)(?:然后|接着|之后|最后|同时|顺便|并且)(?:[，,]?\s*)|(?:并|再|和)(?=(?:把|将|添加|新增|创建|删除|删掉|完成|查看|看看|按))/,
+  );
+  const clauses: string[] = [];
+  for (const piece of pieces) {
+    const parts = piece.split(
+      /[，,]\s*(?=(?:再|先)?(?:请)?(?:帮我|给我)?(?:把|将|添加|新增|增加|创建|记一下|记一条|提醒我|删除|删掉|移除|完成|标记|查看|看看|列出|给|为|按|按照|今天有哪些|我有哪些|不要|别))/,
+    );
+    clauses.push(...parts.map(cleanClause).filter(Boolean));
+  }
+  return clauses;
+}
+function creationParts(
+  clause: string,
+): { body: string; count?: number; parent?: string; explicit: boolean } | undefined {
+  const child = clause.match(/^(?:请)?(?:给|为|在)(.+?)(?:下|下面|中)?(?:添加|新增|创建)(.*)$/);
+  let parent: string | undefined;
+  let raw: string;
+  if (child && /子任务/.test(child[2])) {
+    parent = child[1];
+    raw = child[2].replace("子任务", "任务");
+  } else {
+    const prefix = clause.match(createPrefix);
+    if (!prefix) return undefined;
+    raw = clause.slice(prefix[0].length);
+  }
+  const quantity = raw.match(
+    /^([零一二两三四五六七八九十\d]+)(?:(?:个|条|项)(?:不同的?)?(?:待办|任务)?|(?:待办|任务))/,
+  );
+  const count = quantity ? number(quantity[1]) : undefined;
+  if (quantity) raw = raw.slice(quantity[0].length);
+  else raw = raw.replace(/^(?:一个|一条|一项)?(?:待办|任务)?/, "");
+  const explicit = /分别|包括/.test(raw) || (count !== undefined && count > 1);
+  raw = raw.replace(/^[，,:：\s]*(?:分别(?:是|为)?|包括)?[，,:：\s]*/, "");
+  return { body: raw, count, ...(parent ? { parent: clean(parent) } : {}), explicit };
+}
+function enumerateCreates(
+  parts: NonNullable<ReturnType<typeof creationParts>>,
+  today: string,
+): Intent[] {
+  let body = parts.body;
+  // “都/统一”明确表示公共属性，其余属性属于各自的分项。
+  const common = body.match(
+    /[，,]\s*(?:都(?:是|设为|设置为)?|均(?:为|设为)?|统一(?:设为|设置为)?|它们都)(.+)$/,
+  );
+  const commonDetails = common ? extractDetails(common[1], today) : {};
+  if (common) body = body.slice(0, common.index);
+  const separators = parts.explicit
+    ? /[、，,]+|以及|还有|和|及/
+    : /[、]+|[，,]\s*(?=(?:洗|做|买|取|写|准备|整理|打扫|交|提交|开|练习|跑步|学习|阅读))|以及|还有|和(?=(?:洗|做|买|取|写|准备|整理|打扫|交|提交|开|练习|跑步|学习|阅读))/;
+  const items = body.split(separators).map(clean).filter(Boolean);
+  if (
+    !items.length ||
+    (parts.count !== undefined && (parts.count < 1 || parts.count !== items.length))
+  )
+    return [
+      {
+        action: "clarify",
+        message: `你指定了 ${parts.count ?? 0} 条任务，但我识别到 ${items.length} 个名称。请明确列出每项，例如“添加两个任务，分别是做饭和洗菜”。`,
+      },
+    ];
+  if (items.length > 20)
+    return [{ action: "clarify", message: "一次最多处理 20 项操作，请分几次发送。" }];
+  return items.map((item) => {
+    // 裸逗号若未被明确列表标记，不会吞并另一个指令。
+    if (/(?:设为|设置为|调整为|标记为|改名为|改为)/.test(item)) {
+      const operation = parseLocal(item, today);
+      if (
+        !parts.explicit &&
+        parts.count === undefined &&
+        operation &&
+        operation.action !== "clarify"
+      )
+        return operation;
+      return {
+        action: "clarify",
+        message: "任务名称中包含修改指令。请用分号分开新增和修改，或用引号保留整个任务标题。",
+      };
+    }
+    if (/和/.test(item) && !parts.explicit)
+      return {
+        action: "clarify",
+        message:
+          "这里的‘和’可能连接一个完整标题，也可能是两项任务。请说‘添加两个任务，分别是…和…’，或用引号包住一个完整标题。",
+      };
+    const intent = createIntent(item, today, parts.parent);
+    return intent.action === "create" ? { ...intent, ...commonDetails } : intent;
+  });
+}
+function expandTargets(intent: Intent): Intent[] {
+  if (intent.action !== "update" && intent.action !== "delete") return [intent];
+  const parts = creationParts(`添加${intent.target.replace(/(?:都|一并)$/, "")}`)!;
+  const names = parts.body
+    .split(/[、，,]+|以及|还有|和/)
+    .map(clean)
+    .filter(Boolean);
+  if (names.length === 1 && parts.count === undefined) return [intent];
+  if (!names.length || (parts.count !== undefined && parts.count !== names.length))
+    return [{ action: "clarify", message: "任务数量与名称不一致，请明确列出要操作的任务。" }];
+  if (intent.action === "update" && intent.title && names.length > 1)
+    return [{ action: "clarify", message: "请分别指定每条任务的新名称，避免把多条任务改成同名。" }];
+  return names.map((target) => ({ ...intent, target }));
+}
+export function parseLocalPlan(text: string, today: string): ActionPlan | undefined {
+  const { masked, restore } = protectQuotes(text);
+  const clauses = splitClauses(masked).flatMap((clause) => {
+    const pieces = clause.split(/[，,]/).map(cleanClause).filter(Boolean);
+    return pieces.length > 1 &&
+      pieces.every((piece) => {
+        const item = parseLocal(piece, today);
+        return item && item.action !== "clarify";
+      })
+      ? pieces
+      : [clause];
+  });
+  if (!clauses.length) return undefined;
+  const actions: Intent[] = [];
+  let previousCreate: Extract<Intent, { action: "create" }> | undefined;
+  for (const clause of clauses) {
+    if (clauses.length > 1 && /^(你好|您好|嗨|hello|hi|谢谢)$/i.test(clause)) continue;
+    const creation = creationParts(clause);
+    let next: Intent[];
+    if (creation) next = enumerateCreates(creation, today);
+    else {
+      let single = parseLocal(clause, today);
+      // “添加做饭，然后洗菜”承接同一个新增意图；未知句子不会任意改成已有任务。
+      if (
+        !single &&
+        previousCreate &&
+        /^(?:洗|做|买|取|写|准备|整理|打扫|交|提交|开|练习|跑步|学习|阅读)/.test(clause)
+      )
+        single = createIntent(clause, today, previousCreate.parent);
+      if (!single) return undefined;
+      next = [single];
+    }
+    next = next.flatMap(expandTargets);
+    actions.push(...next);
+    const last = next.at(-1);
+    previousCreate = last?.action === "create" ? last : undefined;
+    if (actions.length > 20)
+      return {
+        actions: [{ action: "clarify", message: "一次最多处理 20 项操作，请分几次发送。" }],
+      };
+  }
+  return restore({ actions });
 }

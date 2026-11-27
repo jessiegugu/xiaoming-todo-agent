@@ -28,6 +28,7 @@ export interface TaskStore {
   remove(id: string): boolean;
   reorder(ids: string[], parentId?: string | null): Task[];
   sort(mode: SortMode): Task[];
+  transaction<T>(run: (draft: TaskStore) => T): T;
 }
 function validateTree(tasks: Task[]) {
   const map = new Map(tasks.map((task) => [task.id, task]));
@@ -54,21 +55,40 @@ function reopenParents(tasks: Task[], task: Task) {
   }
 }
 export function createJsonTaskStore(filename: string): TaskStore {
+  return createTaskStore(
+    () => (existsSync(filename) ? JSON.parse(readFileSync(filename, "utf8")) : []),
+    (tasks) => {
+      mkdirSync(dirname(filename), { recursive: true });
+      const temporary = filename + ".tmp";
+      writeFileSync(temporary, JSON.stringify(tasks, null, 2) + "\n");
+      renameSync(temporary, filename);
+    },
+  );
+}
+function createTaskStore(read: () => unknown, write: (tasks: Task[]) => void): TaskStore {
   function list(): Task[] {
-    if (!existsSync(filename)) return [];
-    const tasks = taskList.parse(JSON.parse(readFileSync(filename, "utf8")));
+    const tasks = taskList.parse(read());
     validateTree(tasks);
     return tasks;
   }
   function save(tasks: Task[]) {
     validateTree(tasks);
-    mkdirSync(dirname(filename), { recursive: true });
-    const temporary = filename + ".tmp";
-    writeFileSync(temporary, JSON.stringify(tasks, null, 2) + "\n");
-    renameSync(temporary, filename);
+    write(tasks);
   }
   return {
     list,
+    transaction(run) {
+      let state = structuredClone(list());
+      const draft = createTaskStore(
+        () => structuredClone(state),
+        (tasks) => {
+          state = structuredClone(tasks);
+        },
+      );
+      const result = run(draft);
+      save(state);
+      return result;
+    },
     create(title, details = {}) {
       const task = {
         ...createTaskSchema.parse({ title, ...details }),
