@@ -6,20 +6,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { ChatMessage } from "../shared/chat.ts";
+import { createAgent } from "./agent.ts";
 import { createApp } from "./app.ts";
 import { createJsonTaskStore } from "./task-store.ts";
 
-async function startTestApp(t: TestContext) {
+async function startTestApp(t: TestContext, realAgent = false) {
   const directory = await mkdtemp(join(tmpdir(), "todo-agent-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const filename = join(directory, "tasks.json");
   const conversations: ChatMessage[][] = [];
+  const tasks = createJsonTaskStore(filename);
   const app = createApp({
-    tasks: createJsonTaskStore(filename),
-    async reply(messages) {
-      conversations.push(messages);
-      return "收到";
-    },
+    tasks,
+    reply: realAgent
+      ? createAgent(tasks, { useModel: false })
+      : async (messages) => {
+          conversations.push(messages);
+          return "收到";
+        },
   });
 
   const server = app.listen(0, "127.0.0.1");
@@ -95,4 +99,53 @@ test("聊天 API 只将有效的完整对话传给智能体，并返回其回复
   const invalid = await request("POST", "/api/chat", { messages: messages.slice(0, 2) });
   assert.equal(invalid.status, 400);
   assert.deepEqual(conversations, [messages]);
+});
+
+test("真实聊天路由与任务 API 共用持久化清单", async (t) => {
+  const { request, filename } = await startTestApp(t, true);
+  const messages: ChatMessage[] = [];
+  for (const content of [
+    "帮我记一下买牛奶",
+    "再记一条取快递",
+    "我有哪些任务？",
+    "牛奶买好了",
+    "取快递这条删掉吧",
+    "再给我看看清单",
+  ]) {
+    messages.push({ role: "user", content });
+    const response = await request("POST", "/api/chat", { messages });
+    assert.equal(response.status, 200);
+    messages.push({ role: "assistant", content: response.body.reply });
+  }
+  const response = await request("GET", "/api/tasks");
+  assert.equal(response.body.length, 1);
+  assert.equal(response.body[0].title, "买牛奶");
+  assert.equal(response.body[0].done, true);
+  assert.deepEqual(response.body, createJsonTaskStore(filename).list());
+});
+
+test("扩展字段 API 校验与元数据持久化", async (t) => {
+  const { request } = await startTestApp(t);
+  const created = await request("POST", "/api/tasks", {
+    title: "交报告",
+    dueDate: "2026-11-28",
+    priority: "high",
+    effort: "small",
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.priority, "high");
+  for (const invalid of [
+    { dueDate: "2026-02-30" },
+    { priority: "urgent" },
+    { effort: 3 },
+    { unknown: true },
+  ]) {
+    assert.equal((await request("PATCH", `/api/tasks/${created.body.id}`, invalid)).status, 400);
+  }
+  const updated = await request("PATCH", `/api/tasks/${created.body.id}`, {
+    dueDate: null,
+    done: true,
+  });
+  assert.equal(updated.body.dueDate, null);
+  assert.equal(updated.body.effort, "small");
 });

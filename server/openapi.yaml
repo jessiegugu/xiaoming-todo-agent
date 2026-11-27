@@ -30,6 +30,9 @@ paths:
               required: [title]
               properties:
                 title: { $ref: "#/components/schemas/Title" }
+                dueDate: { $ref: "#/components/schemas/DueDate" }
+                priority: { $ref: "#/components/schemas/Priority" }
+                effort: { $ref: "#/components/schemas/Effort" }
       responses:
         "201":
           description: 新建的任务
@@ -56,6 +59,9 @@ paths:
               additionalProperties: false
               properties:
                 title: { $ref: "#/components/schemas/Title" }
+                dueDate: { $ref: "#/components/schemas/DueDate" }
+                priority: { $ref: "#/components/schemas/Priority" }
+                effort: { $ref: "#/components/schemas/Effort" }
                 done: { type: boolean }
       responses:
         "200":
@@ -79,6 +85,16 @@ components:
       description: 首尾空白会自动去除，去除后长度应为 1 至 200
       minLength: 1
       maxLength: 200
+    DueDate:
+      type: [string, "null"]
+      format: date
+      description: 上海时区的日期 YYYY-MM-DD；null 表示没有截止日期
+    Priority:
+      type: string
+      enum: [low, normal, high]
+    Effort:
+      type: string
+      enum: [small, medium, large]
     Task:
       type: object
       required: [id, title, done]
@@ -86,6 +102,13 @@ components:
         id: { type: string, format: uuid }
         title: { $ref: "#/components/schemas/Title" }
         done: { type: boolean }
+        dueDate: { $ref: "#/components/schemas/DueDate" }
+        priority:
+          description: 新任务使用字符串；兼容旧 JSON 中的数字值，读写时保留
+          oneOf:
+            - { $ref: "#/components/schemas/Priority" }
+            - { type: number }
+        effort: { $ref: "#/components/schemas/Effort" }
     Error:
       type: object
       required: [error]

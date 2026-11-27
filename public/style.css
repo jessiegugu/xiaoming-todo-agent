@@ -197,3 +197,143 @@ textarea {
   color: #95271e;
   margin: 0 0 8px;
 }
+.workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.workspace main {
+  min-width: 0;
+}
+.task-panel {
+  width: 340px;
+  flex-shrink: 0;
+  padding: 24px;
+  overflow-y: auto;
+  background: white;
+  border-left: 1px solid #e3e6ed;
+}
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.panel-heading h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+.panel-heading p,
+.panel-note,
+.empty-tasks {
+  font-size: 12px;
+  line-height: 1.7;
+  color: #627086;
+}
+.panel-heading button,
+.delete-task {
+  border: 0;
+  background: transparent;
+  color: #627086;
+  font-size: 24px;
+  min-width: 32px;
+  min-height: 32px;
+}
+.task-filters {
+  display: flex;
+  gap: 6px;
+  margin: 22px 0 16px;
+}
+.task-filters button {
+  border: 1px solid #d8deea;
+  border-radius: 16px;
+  padding: 6px 12px;
+  background: white;
+  font-size: 13px;
+}
+.task-filters button[aria-pressed="true"] {
+  color: #103ae1;
+  background: #eaf0ff;
+  border-color: #dce5ff;
+}
+.task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.task {
+  display: flex;
+  gap: 10px;
+  padding: 16px 0;
+  border-bottom: 1px solid #edf0f5;
+  align-items: flex-start;
+}
+.task input {
+  margin-top: 5px;
+  accent-color: #103ae1;
+  width: 17px;
+  height: 17px;
+}
+.task-content {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task strong {
+  font-size: 14px;
+  line-height: 1.6;
+  font-weight: 500;
+}
+.task.done strong {
+  text-decoration: line-through;
+  color: #768196;
+}
+.task small {
+  display: block;
+  color: #627086;
+  font-size: 11px;
+  margin-top: 5px;
+}
+.badges {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.badges span {
+  font-size: 11px;
+  color: #566379;
+  border-radius: 4px;
+  background: #f1f4f8;
+  padding: 3px 6px;
+  margin-top: 7px;
+}
+.badges .high {
+  background: #fff0e6;
+  color: #a54915;
+}
+.panel-note {
+  margin-top: 22px;
+}
+.empty-tasks {
+  padding: 30px 0;
+}
+@media (max-width: 760px) {
+  .workspace {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .workspace main {
+    min-height: 65dvh;
+    flex: none;
+  }
+  .task-panel {
+    width: 100%;
+    border-left: 0;
+    border-top: 1px solid #e3e6ed;
+    overflow-y: visible;
+  }
+  .scroll {
+    min-height: 250px;
+    max-height: 55dvh;
+  }
+}

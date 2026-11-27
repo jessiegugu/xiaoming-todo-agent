@@ -5,8 +5,8 @@
 安装 Node.js 24.12 或更高版本（含 npm）。在终端执行以下命令。
 
 ```sh
-git clone https://github.com/TokeNow/todo-agent.git
-cd todo-agent
+git clone https://github.com/jessiegugu/xiaoming-todo-agent.git
+cd xiaoming-todo-agent
 npm ci
 npm run dev
 ```
@@ -42,7 +42,7 @@ curl -sS http://127.0.0.1:3000/api/chat \
   -d '{"messages":[{"role":"user","content":"你好"}]}'
 ```
 
-初始响应为 `{"reply":"你好，欢迎使用小明智能体"}`。后续请求可在 `messages` 中按顺序传入之前的用户消息和小明的回复，再追加最新的用户消息。
+当前实现会返回小明的使用说明。说“帮我记一下买牛奶”可以实际新增任务；无需模型密钥即可运行 README 的验收对话。后续请求可在 `messages` 中按顺序传入之前的用户消息和小明的回复，再追加最新的用户消息。
 
 创建一条任务，然后检查列表。
 
@@ -63,6 +63,7 @@ npm run typecheck
 npm run lint
 npm run fmt:check
 npm run build
+npm run verify
 ```
 
 测试使用独立的临时目录。要预览构建产物，先停止开发服务，再运行 `npm start` 并打开同一地址。

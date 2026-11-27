@@ -2,15 +2,20 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
+import {
+  createTaskSchema,
+  storedTaskSchema,
+  updateTaskSchema,
+  type Task,
+  type TaskChanges,
+  type TaskDetails,
+} from "../shared/task.ts";
 
-const storedTask = z.looseObject({ id: z.string(), title: z.string(), done: z.boolean() });
-const taskList = z.array(storedTask);
-type Task = z.infer<typeof storedTask>;
-type TaskChanges = Partial<Pick<Task, "title" | "done">>;
+const taskList = z.array(storedTaskSchema);
 
 export interface TaskStore {
   list(): Task[];
-  create(title: string): Task;
+  create(title: string, details?: TaskDetails): Task;
   update(id: string, changes: TaskChanges): Task | undefined;
   remove(id: string): boolean;
 }
@@ -32,8 +37,12 @@ export function createJsonTaskStore(filename: string): TaskStore {
   return {
     list,
 
-    create(title) {
-      const task = { id: randomUUID(), title, done: false };
+    create(title, details = {}) {
+      const task = {
+        ...createTaskSchema.parse({ title, ...details }),
+        id: randomUUID(),
+        done: false,
+      };
       save([...list(), task]);
       return task;
     },
@@ -43,7 +52,7 @@ export function createJsonTaskStore(filename: string): TaskStore {
       const task = tasks.find((item) => item.id === id);
       if (!task) return undefined;
 
-      Object.assign(task, changes);
+      Object.assign(task, updateTaskSchema.parse(changes));
       save(tasks);
       return task;
     },
