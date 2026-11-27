@@ -3,6 +3,7 @@ import { z } from "zod";
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string().trim().min(1),
+  taskRefs: z.array(z.string().min(1).max(100)).max(5000).optional(),
 });
 
 export type ChatMessage = z.infer<typeof messageSchema>;

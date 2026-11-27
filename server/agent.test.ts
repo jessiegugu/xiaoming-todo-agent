@@ -20,8 +20,9 @@ async function setup(t: TestContext, options: Parameters<typeof createAgent>[1] 
   const messages: ChatMessage[] = [];
   async function say(content: string) {
     messages.push({ role: "user", content });
-    const answer = await reply(messages);
-    messages.push({ role: "assistant", content: answer });
+    const context = { taskRefs: [] as string[] };
+    const answer = await reply(messages, context);
+    messages.push({ role: "assistant", content: answer, taskRefs: context.taskRefs });
     return answer;
   }
   return { tasks, say, filename, reply };

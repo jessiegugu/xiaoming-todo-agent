@@ -1,11 +1,12 @@
 import { resolve } from "node:path";
 import express, { type ErrorRequestHandler } from "express";
 import { chatRequestSchema, type ChatMessage } from "../shared/chat.ts";
+import { TaskStoreError } from "./task-store.ts";
 import type { TaskStore } from "./task-store.ts";
 import { taskRouter } from "./tasks.ts";
 
 interface AppDependencies {
-  reply(messages: ChatMessage[]): Promise<string>;
+  reply(messages: ChatMessage[], context?: { taskRefs: string[] }): Promise<string>;
   tasks: TaskStore;
 }
 
@@ -18,8 +19,9 @@ export function createApp({ reply, tasks }: AppDependencies) {
     if (!input.success) {
       return res.status(400).json({ error: "请提供对话记录，并以用户消息结尾。" });
     }
-    const answer = await reply(input.data.messages);
-    res.json({ reply: answer });
+    const context = { taskRefs: [] as string[] };
+    const answer = await reply(input.data.messages, context);
+    res.json({ reply: answer, ...(context.taskRefs.length ? { taskRefs: context.taskRefs } : {}) });
   });
 
   app.use("/api/tasks", taskRouter(tasks));
@@ -32,6 +34,8 @@ export function createApp({ reply, tasks }: AppDependencies) {
 }
 
 const handleApiError: ErrorRequestHandler = (error, _req, res, _next) => {
+  if (error instanceof TaskStoreError)
+    return res.status(error.status).json({ error: error.message });
   if (error.type === "entity.parse.failed") {
     return res.status(400).json({ error: "请求需要使用有效的 JSON。" });
   }

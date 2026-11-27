@@ -1,7 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { ChatMessage } from "../shared/chat.ts";
 
-const examplePrompts = ["提醒我买牛奶", "看看我的待办"];
+const examplePrompts = [
+  "帮我记一下今天下午3点开会",
+  "今天有哪些任务到期？",
+  "按优先级排序",
+  "给开会添加子任务准备材料",
+];
 
 interface ChatHistoryProps {
   messages: ChatMessage[];
@@ -20,8 +25,8 @@ export function ChatHistory({ messages, pending, onSelectPrompt }: ChatHistoryPr
       {messages.length === 0 ? (
         <section className="welcome">
           <img src="/logo.png" alt="" />
-          <h1>小明智能体</h1>
-          <p>今天有什么待办？</p>
+          <h2>嗨，我是小明</h2>
+          <p>把计划告诉我，剩下的交给清单。</p>
           <div className="examples">
             {examplePrompts.map((prompt) => (
               <button key={prompt} onClick={() => onSelectPrompt(prompt)}>
@@ -36,7 +41,11 @@ export function ChatHistory({ messages, pending, onSelectPrompt }: ChatHistoryPr
           {messages.map((message, index) => (
             <div key={index} className={`message ${message.role}`}>
               <small>{message.role === "user" ? "你" : "小明智能体"}</small>
-              <div>{message.content}</div>
+              <div>
+                {message.role === "assistant"
+                  ? message.content.replace(/〔[a-f0-9-]{8,36}〕/g, "")
+                  : message.content}
+              </div>
             </div>
           ))}
           {pending && <p role="status">正在回复…</p>}

@@ -73,8 +73,8 @@ try {
       body: JSON.stringify({ messages }),
     });
     assert.equal(response.status, 200);
-    const { reply } = await response.json();
-    messages.push({ role: "assistant", content: reply });
+    const { reply, taskRefs } = await response.json();
+    messages.push({ role: "assistant", content: reply, ...(taskRefs ? { taskRefs } : {}) });
     console.log(`你：${content}\n小明：${reply}\n`);
   }
   const before = await (await fetch(`${server.url}/api/tasks`)).json();

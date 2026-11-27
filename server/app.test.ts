@@ -149,3 +149,42 @@ test("扩展字段 API 校验与元数据持久化", async (t) => {
   assert.equal(updated.body.dueDate, null);
   assert.equal(updated.body.effort, "small");
 });
+
+test("排序端点保存完整同级顺序，拒绝过期或跨父项请求", async (t) => {
+  const { request, filename } = await startTestApp(t);
+  const a = (await request("POST", "/api/tasks", { title: "甲", priority: "low" })).body;
+  const b = (await request("POST", "/api/tasks", { title: "乙", priority: "high" })).body;
+  const child = (await request("POST", "/api/tasks", { title: "步骤", parentId: a.id })).body;
+  assert.equal((await request("POST", "/api/tasks/reorder", { ids: [b.id, a.id] })).status, 200);
+  assert.equal(createJsonTaskStore(filename).list()[0].id, b.id);
+  for (const ids of [[a.id], [a.id, a.id], [child.id, b.id]])
+    assert.equal((await request("POST", "/api/tasks/reorder", { ids })).status, 409);
+  assert.equal((await request("POST", "/api/tasks/sort", { mode: "priority" })).status, 200);
+  assert.equal((await request("POST", "/api/tasks/sort", { mode: "bad" })).status, 400);
+});
+
+test("子任务和时间 HTTP 校验，聊天隐藏引用支持下一轮序号", async (t) => {
+  const { request } = await startTestApp(t, true);
+  assert.equal(
+    (await request("POST", "/api/tasks", { title: "步骤", parentId: "missing" })).status,
+    400,
+  );
+  assert.equal(
+    (await request("POST", "/api/tasks", { title: "开会", dueTime: "15:00" })).status,
+    400,
+  );
+  const first = { role: "user" as const, content: "帮我记一下今天下午3点开会" };
+  const response = await request("POST", "/api/chat", { messages: [first] });
+  assert.equal(response.status, 200);
+  assert.doesNotMatch(response.body.reply, /〔|[a-f0-9]{8}/);
+  assert.equal(response.body.taskRefs.length, 1);
+  const complete = await request("POST", "/api/chat", {
+    messages: [
+      first,
+      { role: "assistant", content: response.body.reply, taskRefs: response.body.taskRefs },
+      { role: "user", content: "完成第1条" },
+    ],
+  });
+  assert.equal(complete.status, 200);
+  assert.equal((await request("GET", "/api/tasks")).body[0].done, true);
+});

@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
   title: 小明智能体任务 API
-  version: 1.0.0
+  version: 2.0.0
 servers:
   - url: http://127.0.0.1:3000
 paths:
   /api/tasks:
     get:
       operationId: listTasks
-      summary: 按创建顺序列出全部任务，包括已完成任务
+      summary: 按已保存的顺序返回全部任务（含子任务及已完成项）
       responses:
         "200":
           description: 任务列表；空列表为 []
@@ -31,6 +31,10 @@ paths:
               properties:
                 title: { $ref: "#/components/schemas/Title" }
                 dueDate: { $ref: "#/components/schemas/DueDate" }
+                dueTime: { $ref: "#/components/schemas/DueTime" }
+                parentId:
+                  { type: [string, "null"], description: 已存在的父任务编号；null 表示独立任务 }
+                notes: { type: string, maxLength: 2000 }
                 priority: { $ref: "#/components/schemas/Priority" }
                 effort: { $ref: "#/components/schemas/Effort" }
       responses:
@@ -48,7 +52,7 @@ paths:
         schema: { type: string }
     patch:
       operationId: updateTask
-      summary: 修改标题或完成状态
+      summary: 修改任务属性；完成父任务时同时完成全部子任务
       requestBody:
         required: true
         content:
@@ -60,6 +64,10 @@ paths:
               properties:
                 title: { $ref: "#/components/schemas/Title" }
                 dueDate: { $ref: "#/components/schemas/DueDate" }
+                dueTime: { $ref: "#/components/schemas/DueTime" }
+                parentId:
+                  { type: [string, "null"], description: 已存在的父任务编号；null 表示独立任务 }
+                notes: { type: string, maxLength: 2000 }
                 priority: { $ref: "#/components/schemas/Priority" }
                 effort: { $ref: "#/components/schemas/Effort" }
                 done: { type: boolean }
@@ -73,11 +81,94 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       operationId: deleteTask
-      summary: 删除一条任务
+      summary: 删除任务及其全部子任务
       responses:
         "204":
           description: 删除成功，响应体为空
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/tasks/reorder:
+    post:
+      operationId: reorderTasks
+      summary: 原子保存同一父任务下的完整顺序，刷新和重启后保留
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ids]
+              properties:
+                ids: { type: array, uniqueItems: true, items: { type: string } }
+                parentId: { type: [string, "null"], description: 缺省或 null 表示顶级任务 }
+      responses:
+        "200":
+          description: 保存后的完整清单
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Task" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409":
+          description: 编号重复、遗漏、跨父任务或清单发生变化；未修改文件
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/tasks/sort:
+    post:
+      operationId: sortTasks
+      summary: 对各级兄弟任务稳定排序并持久化，保留父子关系
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode]
+              properties:
+                mode: { type: string, enum: [due, priority, effort, title] }
+      responses:
+        "200":
+          description: 排序后的完整清单
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Task" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /api/chat:
+    post:
+      operationId: chat
+      summary: 中文管理任务，展示序号；内部引用不显示给用户
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  minItems: 1
+                  description: 最后一条必须是 user；原样保留历史 assistant 的 taskRefs 以支持稳定序号选择
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string, minLength: 1 }
+                      taskRefs: { type: array, maxItems: 5000, items: { type: string } }
+      responses:
+        "200":
+          description: 回复文本及本轮任务序号对应的内部引用（仅供客户端保存，不渲染）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reply]
+                properties:
+                  reply: { type: string }
+                  taskRefs: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
 components:
   schemas:
     Title:
@@ -89,6 +180,10 @@ components:
       type: [string, "null"]
       format: date
       description: 上海时区的日期 YYYY-MM-DD；null 表示没有截止日期
+    DueTime:
+      type: [string, "null"]
+      pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+      description: 上海时间 HH:mm，必须同时存在 dueDate；取消日期时会清空时间
     Priority:
       type: string
       enum: [low, normal, high]
@@ -103,6 +198,9 @@ components:
         title: { $ref: "#/components/schemas/Title" }
         done: { type: boolean }
         dueDate: { $ref: "#/components/schemas/DueDate" }
+        dueTime: { $ref: "#/components/schemas/DueTime" }
+        parentId: { type: [string, "null"] }
+        notes: { type: string, maxLength: 2000 }
         priority:
           description: 新任务使用字符串；兼容旧 JSON 中的数字值，读写时保留
           oneOf:
